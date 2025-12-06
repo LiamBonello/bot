@@ -1,4 +1,13 @@
 {
+  "name": "guardian",
+  "version": "1.0.0",
+  "description": "Discord bot hosted by Liamx1ty",
+  "main": "bot.js",
+
+  "scripts": {
+    "start": "node bot.js"
+  },
+
   "dependencies": {
     "@discordjs/voice": "^0.18.0",
     "@distube/ytdl-core": "^4.16.12",
