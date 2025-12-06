@@ -1,5 +1,4 @@
 config.json
 firebase_credentials.json
-encryption.key
 node_modules/
 .env
