@@ -3,14 +3,11 @@ const fs = require('fs');
 
 module.exports = {
 
-    // =========================
-    // COMMAND DEFINITION
-    // =========================
     data: new SlashCommandBuilder()
         .setName('announce')
         .setDescription('Announcement system')
 
-        // ----- DM GROUP -----
+        // ------------------ DM GROUP ------------------
         .addSubcommandGroup(group =>
             group
                 .setName('dm')
@@ -28,65 +25,69 @@ module.exports = {
                                 .setDescription('User to DM'))
                         .addBooleanOption(opt =>
                             opt.setName('everyone')
-                                .setDescription('DM everyone in the server')))
+                                .setDescription('DM everyone')))
         )
 
-        // ----- STREAM GROUP -----
+        // ---------------- STREAM GROUP ----------------
         .addSubcommandGroup(group =>
             group
                 .setName('stream')
-                .setDescription('Stream announcements')
+                .setDescription('Social / Stream announcements')
                 .addSubcommand(sub =>
                     sub
                         .setName('start')
-                        .setDescription('Start a stream announcement')
+                        .setDescription('Post a start announcement')
                         .addStringOption(opt =>
-                            opt
-                                .setName('platform')
+                            opt.setName('platform')
                                 .setDescription('Choose a platform')
                                 .setRequired(true)
-                                .addChoices({ name: 'Twitch', value: 'twitch' })
-                        ))
+                                .addChoices(
+                                    { name: 'Twitch', value: 'twitch' },
+                                    { name: 'TikTok', value: 'tiktok' },
+                                    { name: 'Instagram', value: 'instagram' },
+                                    { name: 'YouTube', value: 'youtube' }
+                                )))
                 .addSubcommand(sub =>
                     sub
                         .setName('end')
-                        .setDescription('End a stream announcement')
+                        .setDescription('Post an end announcement')
                         .addStringOption(opt =>
-                            opt
-                                .setName('platform')
+                            opt.setName('platform')
                                 .setDescription('Choose a platform')
                                 .setRequired(true)
-                                .addChoices({ name: 'Twitch', value: 'twitch' })
-                        ))
+                                .addChoices(
+                                    { name: 'Twitch', value: 'twitch' },
+                                    { name: 'TikTok', value: 'tiktok' },
+                                    { name: 'Instagram', value: 'instagram' },
+                                    { name: 'YouTube', value: 'youtube' }
+                                )))
         )
 
-        // ----- RULES COMMAND -----
+        // ---------------- RULES COMMAND ----------------
         .addSubcommand(sub =>
             sub
                 .setName('rules')
-                .setDescription('Post a rules embed with verification reaction.')
+                .setDescription('Post a rules embed with verification')
                 .addStringOption(opt =>
                     opt.setName('message')
-                        .setDescription('Rules text to post.')
+                        .setDescription('Rules text')
                         .setRequired(true)
                 )
         ),
 
-    // =========================
+    // ==================================================
     // COMMAND EXECUTION
-    // =========================
+    // ==================================================
+
     async execute(interaction) {
 
-        // Safely detect group (rules has no group)
         let group = null;
         try { group = interaction.options.getSubcommandGroup(); } catch {}
-
         const sub = interaction.options.getSubcommand();
 
-
-        // ============================================================
-        // ======================== DM SYSTEM ==========================
-        // ============================================================
+        // ==================================================
+        // DM SYSTEM
+        // ==================================================
         if (group === 'dm' && sub === 'send') {
 
             if (!interaction.member.permissions.has(PermissionFlagsBits.Administrator))
@@ -96,7 +97,6 @@ module.exports = {
             const targetUser = interaction.options.getUser('user');
             const dmEveryone = interaction.options.getBoolean('everyone');
 
-            // DM ONE USER
             if (targetUser) {
                 try {
                     await targetUser.send(messageToSend);
@@ -106,62 +106,58 @@ module.exports = {
                 }
             }
 
-            // must enable everyone if no user selected
             if (!dmEveryone)
                 return interaction.reply({ content: '❌ Choose a user OR enable **everyone**.', flags: 64 });
 
-            // ⭐ IMMEDIATE REPLY — prevents "Unknown interaction" crash
             await interaction.reply({
-                content: '📨 Mass DM started! Messages are sending in the background.',
+                content: '📨 Mass DM started! Sending messages...',
                 flags: 64
             });
 
-            // ⭐ DM LOOP IN BACKGROUND — safe for slow Raspberry Pi
             (async () => {
-
                 const members = await interaction.guild.members.fetch();
-                const recipients = members.filter(m => !m.user.bot).map(m => m.user);
+                const users = members.filter(m => !m.user.bot).map(m => m.user);
 
                 let success = 0, failed = 0;
 
-                for (const user of recipients) {
-
+                for (const usr of users) {
                     try {
-                        await user.send(messageToSend);
+                        await usr.send(messageToSend);
                         success++;
                     } catch {
                         failed++;
                     }
-
-                    // prevent rate limits
-                    await new Promise(res => setTimeout(res, 700));
+                    await new Promise(r => setTimeout(r, 700));
                 }
 
-                // optional: DM summary to the admin
                 try {
                     await interaction.user.send(
                         `📊 **Mass DM Report:**\n✔ Sent: ${success}\n❌ Failed: ${failed}`
                     );
                 } catch { }
-
             })();
 
-            return; 
+            return;
         }
 
-
-        // ============================================================
-        // ===================== STREAM SYSTEM =========================
-        // ============================================================
+        // ==================================================
+        // SOCIAL / STREAM ANNOUNCEMENT SYSTEM
+        // ==================================================
         const CONTENT_CREATOR_ROLE = '1444670259964416180';
         const ANNOUNCEMENTS_CHANNEL = '1441314859483664456';
         const MEMBERS_ROLE = '<@&1441314857566732362>';
-        const TWITCH_LINK = 'https://www.twitch.tv/boogiebhoyy';
+
+        const LINKS = {
+            twitch: 'https://www.twitch.tv/boogiebhoyy',
+            tiktok: 'https://www.tiktok.com/@tobyraphael?lang=en-GB',
+            instagram: 'https://www.instagram.com/tobyraphaell/',
+            youtube: 'https://www.youtube.com/@BoogieBhoy'
+        };
 
         if (group === 'stream') {
 
             if (!interaction.member.roles.cache.has(CONTENT_CREATOR_ROLE))
-                return interaction.reply({ content: '❌ Only content creators may announce streams.', flags: 64 });
+                return interaction.reply({ content: '❌ Only content creators can announce streams.', flags: 64 });
 
             const platform = interaction.options.getString('platform');
             const channel = interaction.guild.channels.cache.get(ANNOUNCEMENTS_CHANNEL);
@@ -169,37 +165,41 @@ module.exports = {
             if (!channel)
                 return interaction.reply({ content: '❌ Announcement channel not found.', flags: 64 });
 
-            // STREAM START
-            if (platform === 'twitch' && sub === 'start') {
+            const link = LINKS[platform];
 
-                const announcement =
-`${MEMBERS_ROLE} 🎉 **Boogey is NOW LIVE on Twitch!**
-Come hang out and enjoy the stream!
-👉 ${TWITCH_LINK}`;
+            // START ANNOUNCEMENT
+            if (sub === 'start') {
 
-                await channel.send(announcement);
-                return interaction.reply({ content: '✅ Twitch start announcement posted!', flags: 64 });
+                const startMsg =
+`${MEMBERS_ROLE} 🚀 **New content just dropped on ${platform.toUpperCase()}!**
+Check it out and show some love ❤️
+
+👉 ${link}`;
+
+                await channel.send(startMsg);
+                return interaction.reply({ content: `✅ ${platform} start announcement posted!`, flags: 64 });
             }
 
-            // STREAM END
-            if (platform === 'twitch' && sub === 'end') {
+            // END ANNOUNCEMENT
+            if (sub === 'end') {
 
-                const announcement =
-`📺 **The Twitch stream has ended!**
-Thanks for watching ❤️
+                const endMsg =
+`📺 **${platform.toUpperCase()} update finished!**
+Thanks for the support, everyone ❤️
 
-💬 **Ideas or feedback?**
-Share them in <#1444692235936596102> to help us grow!`;
+Have ideas or feedback?  
+Share them in <#1444692235936596102> to help us improve!
 
-                await channel.send(announcement);
-                return interaction.reply({ content: '✅ Twitch end announcement posted!', flags: 64 });
+👉 ${link}`;
+
+                await channel.send(endMsg);
+                return interaction.reply({ content: `✅ ${platform} end announcement posted!`, flags: 64 });
             }
         }
 
-
-        // ============================================================
-        // ======================= RULES SYSTEM ========================
-        // ============================================================
+        // ==================================================
+        // RULES SYSTEM
+        // ==================================================
         if (sub === 'rules') {
 
             if (!interaction.member.permissions.has(PermissionFlagsBits.Administrator))
@@ -217,9 +217,7 @@ Share them in <#1444692235936596102> to help us grow!`;
                 .setColor('#2ecc71')
                 .setTitle('📜 Welcome to Boogie’s Community Server!')
                 .setDescription(
-                    rulesText
-                        .split(/(?=\d+\.)/g)
-                        .join('\n')
+                    rulesText.split(/(?=\d+\.)/g).join('\n')
                 )
                 .setFooter({ text: 'Click the checkmark below to verify.' })
                 .setTimestamp();
@@ -232,10 +230,6 @@ Share them in <#1444692235936596102> to help us grow!`;
             return interaction.reply({ content: '✅ Rules embed posted!', flags: 64 });
         }
 
-
-        // ============================================================
-        // ======================= UNSUPPORTED =========================
-        // ============================================================
         return interaction.reply({ content: '⚠ Unsupported command.', flags: 64 });
     }
 };
