@@ -146,7 +146,7 @@ module.exports = {
 
             })();
 
-            return; // command fully handled
+            return; 
         }
 
 
