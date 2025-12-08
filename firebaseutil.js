@@ -3,32 +3,29 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-// 🔐 Load Firebase credentials from environment variables
-const serviceAccount = {
-  project_id: process.env.FIREBASE_PROJECT_ID,
-  private_key: process.env.FIREBASE_PRIVATE_KEY
-    ? process.env.FIREBASE_PRIVATE_KEY.replace(/\\n/g, '\n')
-    : undefined,
-  client_email: process.env.FIREBASE_CLIENT_EMAIL
-};
+// 🔐 Load Firebase service account from local JSON file
+const serviceAccountPath = path.join(__dirname, 'firebase_credentials.json');
 
-// ✅ Initialize Firebase only once
+// Load and parse manually (safer than require)
+const serviceAccount = JSON.parse(fs.readFileSync(serviceAccountPath, 'utf8'));
+
+// ✅ initialize Firebase only once
 if (!admin.apps.length) {
   admin.initializeApp({
     credential: admin.credential.cert(serviceAccount),
-    storageBucket: process.env.FIREBASE_STORAGE_BUCKET // Must be set in Railway
+    storageBucket: serviceAccount.project_id + '.appspot.com'
   });
 }
 
 const db = admin.firestore();
 const bucket = admin.storage().bucket();
 
-// 🔐 Load symmetric key for encryption (local file, not uploaded)
+// Encryption key for password storage
 const key = fs.readFileSync(path.join(__dirname, 'encryption.key'));
 const algorithm = 'aes-256-cbc';
 const ivLength = 16;
 
-// 🔐 Encrypt a string
+// Encrypt a password
 function encryptPassword(plainText) {
   const iv = crypto.randomBytes(ivLength);
   const cipher = crypto.createCipheriv(algorithm, key, iv);
@@ -37,7 +34,7 @@ function encryptPassword(plainText) {
   return iv.toString('base64') + ':' + encrypted;
 }
 
-// 🔐 Decrypt a string
+// Decrypt a password
 function decryptPassword(encryptedText) {
   const [ivBase64, data] = encryptedText.split(':');
   const iv = Buffer.from(ivBase64, 'base64');

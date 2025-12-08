@@ -154,24 +154,22 @@ function sanitizeUsername(username) {
 }
 
 client.on(Events.MessageCreate, async (message) => {
-  console.log(`Message received: ${message.content} (from ${message.author.tag})`);
 
   if (message.author.bot) return;
 
+  // DM support handling
   if (message.channel.type === ChannelType.DM) {
     const ctx = activeDmContexts[message.author.id];
-    console.log(`[DM Check] Message: ${message.content} | Context: ${ctx}`);
+
     if (!ctx) {
       await handleDm(message);
-    } else {
-      console.log(`🔒 Skipping DM from ${message.author.tag} — context: ${ctx}`);
     }
+    return;
   }
 });
 
-async function handleDm(message) {
-  console.log("Handling DM...");
 
+async function handleDm(message) {
   let guild = client.guilds.cache.find(g =>
     g.channels.cache.some(c => c.parentId === SUPPORT_CATEGORY_ID)
   );
@@ -187,7 +185,9 @@ async function handleDm(message) {
     return;
   }
 
-  let channel = supportCategory.children.cache.find(ch => ch.topic === message.author.id.toString());
+  let channel = supportCategory.children.cache.find(
+    ch => ch.topic === message.author.id.toString()
+  );
 
   if (!channel) {
     try {
@@ -203,12 +203,13 @@ async function handleDm(message) {
       await message.author.send("🆕 Your support request has been received! A team member will reply here.");
     } catch (e) {
       console.error(`❌ Failed to create support channel: ${e}`);
+      return;
     }
   }
 
-  if (channel) {
-    await channel.send(`**${message.author.username}:** ${message.content}`);
-  }
+  // Forward the DM message into the support ticket channel
+  await channel.send(`**${message.author.username}:** ${message.content}`);
 }
+
 
 client.login(TOKEN);
