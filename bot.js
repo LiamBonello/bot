@@ -2,7 +2,6 @@ const { Client, GatewayIntentBits, Partials, Events, ChannelType } = require('di
 const { registerCommands } = require('./command_loader');
 const { activeDmContexts } = require('./globals');
 const fs = require('fs');
-const path = require('path');
 const config = require('./config.json');
 const setup = require('./setup.json');
 
@@ -22,12 +21,10 @@ const client = new Client({
   ],
   partials: [
     Partials.Channel,
-    Partials.Message,                       
-    Partials.Reaction                         
+    Partials.Message,
+    Partials.Reaction
   ]
 });
-
-const userSupportChannels = {};
 
 client.once(Events.ClientReady, async () => {
   console.log(`Logged in as ${client.user.tag} (ID: ${client.user.id})`);
@@ -35,11 +32,13 @@ client.once(Events.ClientReady, async () => {
   await registerCommands(client, GUILD_IDS);
 });
 
+
+// =============================================================
+// INTERACTION HANDLER (SLASH COMMANDS + BUTTONS)
+// =============================================================
 client.on(Events.InteractionCreate, async interaction => {
 
-  // -----------------------------------------
-  // SLASH COMMAND HANDLING
-  // -----------------------------------------
+  // ---------------------- SLASH COMMANDS ----------------------
   if (interaction.isChatInputCommand()) {
 
     const command = client.commands.get(interaction.commandName);
@@ -52,26 +51,29 @@ client.on(Events.InteractionCreate, async interaction => {
     try {
       await command.execute(interaction, client);
     } catch (error) {
-      console.error(`❌ Error executing /${interaction.commandName}:`, error);
+        console.error(`❌ Error executing /${interaction.commandName}:`, error);
 
-      const replyPayload = {
-        content: '❌ There was an error while executing this command.',
-        flags: 64 // ephemeral
-      };
+        // 🔥 Fix: Do NOT try to reply again if the command already replied
+        if (interaction.replied || interaction.deferred) {
+            console.warn("⚠️ Interaction already acknowledged — skipping error reply.");
+            return;
+        }
 
-      if (interaction.deferred || interaction.replied) {
-        await interaction.followUp(replyPayload);
-      } else {
-        await interaction.reply(replyPayload);
-      }
+        try {
+            await interaction.reply({
+                content: "❌ There was an error while executing this command.",
+                flags: 64
+            });
+        } catch (err) {
+            console.warn("⚠️ Could not send error message, interaction already closed.");
+        }
     }
+
 
     return;
   }
 
-  // -----------------------------------------
-  // BUTTON INTERACTION HANDLING (TICKETS ONLY)
-  // -----------------------------------------
+  // ---------------------- BUTTON HANDLING ----------------------
   if (interaction.isButton()) {
 
     const customId = interaction.customId;
@@ -79,14 +81,12 @@ client.on(Events.InteractionCreate, async interaction => {
       customId.startsWith('open_ticket_') ||
       customId === 'close_ticket';
 
-    if (!isTicketButton) {
-      return;
-    }
+    if (!isTicketButton) return;
 
     const ticketCommand = client.commands.get('create');
 
     if (!ticketCommand || typeof ticketCommand.execute !== 'function') {
-      console.warn('⚠️ Ticket system command not found or has no execute handler.');
+      console.warn('⚠️ Ticket system command not found or missing execute()');
       return;
     }
 
@@ -99,9 +99,10 @@ client.on(Events.InteractionCreate, async interaction => {
 
 });
 
-// -----------------------------------------
-// REACTION ROLE HANDLERS (RULES CHECKMARK)
-// -----------------------------------------
+
+// =============================================================
+// REACTION ROLE HANDLER (RULES SYSTEM)
+// =============================================================
 const MEMBER_ROLE = '1441314857566732362';
 
 client.on(Events.MessageReactionAdd, async (reaction, user) => {
@@ -112,6 +113,7 @@ client.on(Events.MessageReactionAdd, async (reaction, user) => {
   }
 
   let rulesMessageId;
+
   try {
     rulesMessageId = fs.readFileSync('./rules_message_id.txt', 'utf8');
   } catch {
@@ -133,6 +135,7 @@ client.on(Events.MessageReactionRemove, async (reaction, user) => {
   }
 
   let rulesMessageId;
+
   try {
     rulesMessageId = fs.readFileSync('./rules_message_id.txt', 'utf8');
   } catch {
@@ -146,18 +149,18 @@ client.on(Events.MessageReactionRemove, async (reaction, user) => {
   member.roles.remove(MEMBER_ROLE).catch(() => {});
 });
 
-// -----------------------------------------
-// DM SUPPORT HANDLER
-// -----------------------------------------
+
+// =============================================================
+// DM SUPPORT SYSTEM
+// =============================================================
 function sanitizeUsername(username) {
   return username.toLowerCase().replace(/\W+/g, '-').replace(/^-+|-+$/g, '');
 }
 
 client.on(Events.MessageCreate, async (message) => {
-
   if (message.author.bot) return;
 
-  // DM support handling
+  // DM → support ticket
   if (message.channel.type === ChannelType.DM) {
     const ctx = activeDmContexts[message.author.id];
 
@@ -170,16 +173,18 @@ client.on(Events.MessageCreate, async (message) => {
 
 
 async function handleDm(message) {
+
   let guild = client.guilds.cache.find(g =>
     g.channels.cache.some(c => c.parentId === SUPPORT_CATEGORY_ID)
   );
 
   if (!guild) {
-    console.error("❌ Guild not found with the support category!");
+    console.error("❌ Guild with support category not found!");
     return;
   }
 
   const supportCategory = guild.channels.cache.find(c => c.id === SUPPORT_CATEGORY_ID);
+
   if (!supportCategory) {
     console.error("❌ Support category not found!");
     return;
@@ -192,6 +197,7 @@ async function handleDm(message) {
   if (!channel) {
     try {
       const channelName = sanitizeUsername(`support-${message.author.username}`);
+
       channel = await guild.channels.create({
         name: channelName,
         type: ChannelType.GuildText,
@@ -199,17 +205,15 @@ async function handleDm(message) {
         topic: message.author.id.toString()
       });
 
-      await channel.send(`🆕 New support ticket created for **<@${message.author.id}>**.`);
-      await message.author.send("🆕 Your support request has been received! A team member will reply here.");
+      await channel.send(`🆕 Support ticket created for **<@${message.author.id}>**.`);
+      await message.author.send("🆕 Your support request has been received! A staff member will respond shortly.");
     } catch (e) {
-      console.error(`❌ Failed to create support channel: ${e}`);
+      console.error(`❌ Failed to create support ticket channel:`, e);
       return;
     }
   }
 
-  // Forward the DM message into the support ticket channel
   await channel.send(`**${message.author.username}:** ${message.content}`);
 }
-
 
 client.login(TOKEN);
