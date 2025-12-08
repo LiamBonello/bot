@@ -1,28 +1,14 @@
-const { 
-  Client, 
-  GatewayIntentBits, 
-  Partials, 
-  Events, 
-  ChannelType 
-} = require('discord.js');
-
+const { Client, GatewayIntentBits, Partials, Events, ChannelType } = require('discord.js');
 const { registerCommands } = require('./command_loader');
 const { activeDmContexts } = require('./globals');
 const fs = require('fs');
 const path = require('path');
-
-// ❌ Removed config.json (Token + Client ID now come from environment variables)
+const config = require('./config.json');
 const setup = require('./setup.json');
 
-// ✅ Load secrets from environment variables
-const TOKEN = process.env.TOKEN;
-const CLIENT_ID = process.env.CLIENT_ID;
-
-// Guild IDs can still come from setup.json or env — keeping as-is unless you want to migrate it
-const GUILD_IDS = process.env.GUILD_IDS
-  ? process.env.GUILD_IDS.split(',')
-  : setup.guildIds.map(id => id.toString());
-
+const TOKEN = config.token;
+const CLIENT_ID = config.clientId;
+const GUILD_IDS = config.guildIds.map(id => id.toString());
 const SUPPORT_CATEGORY_ID = setup.support_category_id;
 
 const client = new Client({
@@ -36,24 +22,24 @@ const client = new Client({
   ],
   partials: [
     Partials.Channel,
-    Partials.Message,
-    Partials.Reaction
+    Partials.Message,                       
+    Partials.Reaction                         
   ]
 });
 
+const userSupportChannels = {};
 
-// =============== READY EVENT ===============
 client.once(Events.ClientReady, async () => {
   console.log(`Logged in as ${client.user.tag} (ID: ${client.user.id})`);
   console.log("🟢 Bot is online. Commands are registering...");
   await registerCommands(client, GUILD_IDS);
 });
 
-
-// =============== SLASH COMMAND + BUTTON HANDLING ===============
 client.on(Events.InteractionCreate, async interaction => {
 
-  // ---- SLASH COMMANDS ----
+  // -----------------------------------------
+  // SLASH COMMAND HANDLING
+  // -----------------------------------------
   if (interaction.isChatInputCommand()) {
 
     const command = client.commands.get(interaction.commandName);
@@ -83,7 +69,9 @@ client.on(Events.InteractionCreate, async interaction => {
     return;
   }
 
-  // ---- BUTTONS (Ticket System) ----
+  // -----------------------------------------
+  // BUTTON INTERACTION HANDLING (TICKETS ONLY)
+  // -----------------------------------------
   if (interaction.isButton()) {
 
     const customId = interaction.customId;
@@ -91,12 +79,14 @@ client.on(Events.InteractionCreate, async interaction => {
       customId.startsWith('open_ticket_') ||
       customId === 'close_ticket';
 
-    if (!isTicketButton) return;
+    if (!isTicketButton) {
+      return;
+    }
 
     const ticketCommand = client.commands.get('create');
 
     if (!ticketCommand || typeof ticketCommand.execute !== 'function') {
-      console.warn('⚠️ Ticket system command not found or missing execute()');
+      console.warn('⚠️ Ticket system command not found or has no execute handler.');
       return;
     }
 
@@ -106,10 +96,12 @@ client.on(Events.InteractionCreate, async interaction => {
       console.error('❌ Button Handler Error (ticket system):', err);
     }
   }
+
 });
 
-
-// =============== REACTION ROLE FOR RULES CHECKMARK ===============
+// -----------------------------------------
+// REACTION ROLE HANDLERS (RULES CHECKMARK)
+// -----------------------------------------
 const MEMBER_ROLE = '1441314857566732362';
 
 client.on(Events.MessageReactionAdd, async (reaction, user) => {
@@ -154,9 +146,9 @@ client.on(Events.MessageReactionRemove, async (reaction, user) => {
   member.roles.remove(MEMBER_ROLE).catch(() => {});
 });
 
-
-// =============== DM SUPPORT HANDLING ===============
-
+// -----------------------------------------
+// DM SUPPORT HANDLER
+// -----------------------------------------
 function sanitizeUsername(username) {
   return username.toLowerCase().replace(/\W+/g, '-').replace(/^-+|-+$/g, '');
 }
@@ -169,7 +161,6 @@ client.on(Events.MessageCreate, async (message) => {
   if (message.channel.type === ChannelType.DM) {
     const ctx = activeDmContexts[message.author.id];
     console.log(`[DM Check] Message: ${message.content} | Context: ${ctx}`);
-
     if (!ctx) {
       await handleDm(message);
     } else {
@@ -190,15 +181,13 @@ async function handleDm(message) {
     return;
   }
 
-  const supportCategory = guild.channels.cache.get(SUPPORT_CATEGORY_ID);
+  const supportCategory = guild.channels.cache.find(c => c.id === SUPPORT_CATEGORY_ID);
   if (!supportCategory) {
     console.error("❌ Support category not found!");
     return;
   }
 
-  let channel = supportCategory.children.cache.find(
-    ch => ch.topic === message.author.id.toString()
-  );
+  let channel = supportCategory.children.cache.find(ch => ch.topic === message.author.id.toString());
 
   if (!channel) {
     try {
@@ -222,6 +211,4 @@ async function handleDm(message) {
   }
 }
 
-
-// =============== LOGIN BOT ===============
 client.login(TOKEN);
